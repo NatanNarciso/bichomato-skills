@@ -34,7 +34,7 @@ function cenario() {
       escreve: (a, t) => writeFileSync(caminho(a), t),
       le: (a) => readFileSync(caminho(a), 'utf8').replaceAll('\r\n', '\n'),
       tem: (a) => existsSync(caminho(a)),
-      jogo: (...a) => { const r = spawnSync(process.execPath, [SCRIPT, ...a], { cwd: dir, env, encoding: 'utf8' }); return { saida: r.stdout + r.stderr, codigo: r.status }; },
+      jogo: (...a) => { const r = spawnSync(process.execPath, [SCRIPT, ...a], { cwd: dir, env, encoding: 'utf8', input: '{}' }); return { saida: r.stdout + r.stderr, codigo: r.status }; },
     };
   };
   const natan = pessoa('natan');
@@ -139,7 +139,7 @@ test('desfaz só o que é da própria pessoa', () => {
 
 test('todo guia sai completo, com comando e endereços', () => {
   const { ela } = cenario();
-  for (const g of ['comecar', 'salvar', 'desfazer', 'versao']) {
+  for (const g of ['comecar', 'salvar', 'desfazer', 'versao', 'automatico']) {
     const { saida, codigo } = ela.jogo('guia', g);
     assert.equal(codigo, 0);
     assert.match(saida, /node ".*jogo\.mjs"/);
@@ -161,4 +161,25 @@ test('mesma conta do GitHub: cada um continua sendo um, e só o Natan lança ver
   assert.match(natan.jogo('versao').saida, /Última versão: nenhuma/);
   assert.match(ela.jogo('nome', ' ').saida, /FALTA_NOME/);
   assert.match(ela.jogo('instalar').saida, /FALTA_NOME/);
+});
+
+test('salvar automático: só para quem ligou, só com algo por enviar', () => {
+  const { natan, ela } = cenario();
+  assert.match(ela.jogo('comecar').saida, /NAO_ESCOLHIDO/);
+  ela.escreve('flor.txt', 'flor\n');
+  natan.escreve('pedra.txt', 'pedra\n');
+  assert.equal(ela.jogo('ao-terminar').saida, '');
+  ela.jogo('automatico', 'ligar');
+  assert.equal(JSON.parse(ela.jogo('ao-terminar').saida).decision, 'block');
+  assert.equal(natan.jogo('ao-terminar').saida, '');
+  const repetido = spawnSync(process.execPath, [SCRIPT, 'ao-terminar'], { cwd: ela.dir, encoding: 'utf8', input: '{"stop_hook_active":true}' });
+  assert.equal(repetido.stdout, '');
+  // em outro projeto, fica quieto
+  const fora = spawnSync(process.execPath, [SCRIPT, 'ao-terminar'], { cwd: tmpdir(), encoding: 'utf8', input: '{}' });
+  assert.equal(fora.stdout + fora.stderr, '');
+  assert.match(ela.jogo('salvar', 'flor').saida, /ENVIADO/);
+  assert.equal(ela.jogo('ao-terminar').saida, '');
+  ela.escreve('flor.txt', 'outra\n');
+  assert.match(ela.jogo('automatico', 'desligar').saida, /desligado/);
+  assert.equal(ela.jogo('ao-terminar').saida, '');
 });

@@ -10,6 +10,7 @@ A pessoa pode não ser programadora: português simples, sem jargão (nada de "b
 3. Na pasta do jogo, rode `npm run dev -- --open` em segundo plano. Leia a saída e confirme o endereço (em geral http://localhost:5173).
 4. Leia o `CLAUDE.md` da pasta do jogo, se ainda não leu: ali está como criar cada coisa.
 5. Conte em poucas linhas o que os outros fizeram, com nomes, diga que o jogo aberto se atualiza sozinho a cada mudança e pergunte o que ela quer criar hoje.
+6. Se apareceu `Salvar automático: NAO_ESCOLHIDO`, pergunte uma vez: "Quer que eu salve sozinho sempre que terminar algo, ou você avisa quando estiver bom?". Rode `{{JOGO}} automatico ligar` ou `{{JOGO}} automatico desligar` conforme a resposta.
 
 Endereços: página de teste, com o que todos salvaram: {{TESTE}}. Página oficial, para jogar: {{JOGAR}}.
 

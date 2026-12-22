@@ -4,7 +4,31 @@
       {
         "matcher": "startup|resume",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/jogo.mjs", "atualizar"], "async": true, "timeout": 90 }
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/jogo.mjs",
+              "atualizar"
+            ],
+            "async": true,
+            "timeout": 90
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/scripts/jogo.mjs",
+              "ao-terminar"
+            ],
+            "timeout": 15
+          }
         ]
       }
     ]

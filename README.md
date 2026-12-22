@@ -27,6 +27,7 @@ No Windows, se o primeiro comando reclamar que falta o Git, instale por https://
 |---|---|
 | `/jogo:comecar` | pega a última versão, conta as novidades e abre o jogo |
 | `/jogo:salvar` | junta com o trabalho dos outros, testa e envia para a página de teste |
+| `/jogo:automatico` | liga ou desliga o salvar automático, só para você |
 | `/jogo:desfazer` | volta atrás em algo que você fez |
 | `/jogo:versao` | lança uma versão na página de jogar (só o Natan) |
 

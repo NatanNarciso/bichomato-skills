@@ -27,11 +27,16 @@ const lerJson = (arquivo) => { try { return JSON.parse(readFileSync(arquivo, 'ut
 
 // ---------- pasta do jogo e Git ----------
 
-function acharPasta() {
-  for (let d = process.cwd(); ; d = dirname(d)) {
+function pastaAcima(inicio) {
+  for (let d = inicio; ; d = dirname(d)) {
     if (lerJson(join(d, 'package.json'))?.name === 'bichomato' && existsSync(join(d, '.git'))) return d;
-    if (dirname(d) === d) break;
+    if (dirname(d) === d) return '';
   }
+}
+
+function acharPasta() {
+  const aqui = pastaAcima(process.cwd());
+  if (aqui) return aqui;
   const salva = lerJson(CONFIG)?.pasta;
   if (salva && existsSync(join(salva, '.git'))) return salva;
   return parar('SEM_JOGO: não achei a pasta do jogo neste computador. Use /jogo:instalar.');
@@ -201,6 +206,7 @@ function comecar() {
   const novas = linhas(git('log', '--no-merges', '--format=%an, %cr: %s', `${antes}..HEAD`));
   console.log(`PRONTO: a pasta ${pasta} está com a última versão.`);
   console.log(novas.length ? `\nChegou agora:\n${novas.slice(0, 20).join('\n')}` : `\nNada novo desde a última vez. As mais recentes:\n${git('log', '--no-merges', '-8', '--format=%an, %cr: %s')}`);
+  console.log(`\nSalvar automático: ${modoAutomatico() || 'NAO_ESCOLHIDO'}`);
   const minhas = mudancas();
   if (minhas.length) console.log(`\nMudanças desta pessoa que ainda não foram enviadas:\n${minhas.join('\n')}`);
 }
@@ -323,6 +329,31 @@ function desfazer(args) {
   console.log(`\nJá salvo por esta pessoa:\n${git('log', '--no-merges', '-8', '--fixed-strings', `--author=<${email}>`, '--format=%h  %cr: %s') || '(nada ainda)'}`);
 }
 
+// ---------- salvar automático (escolha de cada pessoa, neste computador) ----------
+
+const modoAutomatico = () => tenta('git', ['config', '--local', 'bichomato.automatico']).saida;
+
+function automatico(args) {
+  if (args[0] === 'ligar' || args[0] === 'desligar') git('config', '--local', 'bichomato.automatico', args[0] === 'ligar' ? 'ligado' : 'desligado');
+  else if (args[0]) parar('ERRO: use ligar ou desligar.');
+  console.log(`Salvar automático: ${modoAutomatico() || 'ainda não escolhido (vale desligado)'}`);
+}
+
+/** roda quando o Claude termina de responder; só fala se a pessoa ligou e há algo por enviar */
+function aoTerminar() {
+  let entrada = {};
+  try { entrada = JSON.parse(readFileSync(0, 'utf8')); } catch { /* sem entrada: segue com o padrão */ }
+  // já pediu uma vez nesta resposta: não insiste, para não ficar em círculo
+  if (entrada.stop_hook_active) return;
+  pasta = pastaAcima(entrada.cwd ?? process.cwd());
+  if (!pasta || modoAutomatico() !== 'ligado') return;
+  if (!mudancas().length && gitOk('merge-base', '--is-ancestor', 'HEAD', 'origin/main')) return;
+  console.log(JSON.stringify({
+    decision: 'block',
+    reason: 'A pessoa ligou o salvar automático do jogo e há mudanças por enviar. Se o pedido dela está pronto e funcionando, use agora a skill jogo:salvar, sem perguntar. Se ainda está pela metade, ou você espera uma resposta dela, não salve: apenas encerre.',
+  }));
+}
+
 async function versao(args) {
   // evita engano, não é tranca: a conta do GitHub pode ser compartilhada
   if (git('config', 'user.email') !== EMAIL_NATAN) parar('ERRO: só o Natan lança versão.');
@@ -346,11 +377,12 @@ async function versao(args) {
   await esperar(JOGAR, sha, nova);
 }
 
-const COMANDOS = { instalar, comecar, salvar, desfazer, versao, nome: (args) => identificar(args.join(' ').trim()) };
+const COMANDOS = { instalar, comecar, salvar, desfazer, versao, automatico, nome: (args) => identificar(args.join(' ').trim()) };
 const [comando, ...resto] = process.argv.slice(2);
 try {
   if (comando === 'guia') guia(resto[0]);
   else if (comando === 'atualizar') atualizarSkills();
+  else if (comando === 'ao-terminar') aoTerminar();
   else if (Object.hasOwn(COMANDOS, comando ?? '')) {
     if (comando !== 'instalar') pasta = acharPasta();
     await COMANDOS[comando](resto);
