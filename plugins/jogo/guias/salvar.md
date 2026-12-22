@@ -4,7 +4,7 @@ A pessoa pode não ser programadora: português simples, sem jargão (nada de "b
 
 1. Veja o que mudou (`git status` e `git diff` na pasta do jogo). Se houver algo que não tem relação com o que a pessoa pediu, pergunte antes de enviar.
 2. Se mudou desenho, rode `npm run previa` e olhe `previa/sprites.png`.
-3. Rode `{{JOGO}} salvar "<frase curta em português dizendo o que mudou>"`, com limite de tempo de 6 minutos. Ele junta com o trabalho dos outros, testa, envia e espera aparecer na página de teste.
+3. Rode `{{JOGO}} salvar "<frase curta em português dizendo o que mudou>"`, com limite de tempo de 6 minutos. Se a pessoa não disse o que mudou, escreva a frase você mesmo a partir do que viu. Ele junta com o trabalho dos outros, testa, envia e espera aparecer na página de teste.
 4. Conforme o resultado:
    - `NO_AR`: conte que está em {{TESTE}} e que os outros já podem ver. Quem estiver com a página aberta recebe a novidade sozinho.
    - `NADA`: não havia mudança para enviar.
