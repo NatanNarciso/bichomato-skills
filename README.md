@@ -25,13 +25,13 @@ No Windows, se o primeiro comando reclamar que falta o Git, instale por https://
 
 | Comando | O que faz |
 |---|---|
-| `/jogo:comecar` | pega a última versão, conta as novidades e abre o jogo |
+| `/jogo:comecar` | pega a última versão, conta as novidades e abre o jogo, que continua recebendo sozinho o que os outros enviam |
 | `/jogo:salvar` | junta com o trabalho dos outros, testa e envia para a página de teste |
 | `/jogo:automatico` | liga ou desliga o salvar automático, só para você |
 | `/jogo:desfazer` | volta atrás em algo que você fez |
 | `/jogo:versao` | lança uma versão na página de jogar (só o Natan) |
 
-Entre um e outro, é só pedir ao Claude o que você quer no jogo.
+Entre um e outro, é só pedir ao Claude o que você quer no jogo. A sincronização nunca mexe no que você ainda não enviou: se alguém mudou o mesmo arquivo, a novidade espera você salvar.
 
 ## Para quem mantém
 

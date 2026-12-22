@@ -1,7 +1,7 @@
 // Os passos do Git feitos do mesmo jeito para todo mundo, sem depender de o Claude lembrar a ordem.
 // A primeira palavra da saída (NO_AR, CONFLITO...) diz ao guia o que aconteceu.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -46,9 +46,19 @@ let pasta = '';
 // mensagens do Git em inglês, porque algumas são lidas aqui
 const ambiente = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_MERGE_AUTOEDIT: 'no', LANGUAGE: 'C', LC_MESSAGES: 'C' };
 delete ambiente.LC_ALL;
-const tenta = (cmd, args, opcoes = {}) => {
+const rodar = (cmd, args, opcoes) => {
   const r = spawnSync(cmd, args, { cwd: pasta || undefined, env: ambiente, encoding: 'utf8', windowsHide: true, maxBuffer: 2 ** 26, ...opcoes });
   return { ok: r.status === 0, saida: (r.stdout ?? '').trim(), tudo: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error?.message ?? ''}`.trim() };
+};
+const esperarParado = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** com o jogo aberto, a sincronização pode estar usando o Git neste instante: espera a vez */
+const tenta = (cmd, args, opcoes = {}) => {
+  let r = rodar(cmd, args, opcoes);
+  for (let i = 0; i < 10 && cmd === 'git' && !args.includes('push') && !r.ok && /\.lock'|cannot lock ref/.test(r.tudo); i++) {
+    esperarParado(300);
+    r = rodar(cmd, args, opcoes);
+  }
+  return r;
 };
 const git = (...args) => {
   const r = tenta('git', ['-c', 'core.quotepath=false', ...args]);
@@ -70,7 +80,7 @@ const npm = (...args) => NPM
   : tenta('npm', args, { shell: process.platform === 'win32' });
 
 function buscar() {
-  const r = tenta('git', ['fetch', '-q', '--tags', 'origin', 'main']);
+  const r = tenta('git', ['fetch', '-q', '--tags', 'origin', 'main'], { timeout: 60_000 });
   if (!r.ok) parar(`SEM_REDE: não consegui falar com o GitHub.\n${r.tudo.slice(-600)}`);
 }
 
@@ -203,12 +213,61 @@ function comecar() {
   const antes = git('rev-parse', 'HEAD');
   juntar();
   instalarPacotes();
-  const novas = linhas(git('log', '--no-merges', '--format=%an, %cr: %s', `${antes}..HEAD`));
+  // conta desde o último começar, porque a sincronização pode já ter trazido coisas sem a pessoa ver
+  const visto = tenta('git', ['config', '--local', 'bichomato.visto']).saida;
+  const desde = visto && gitOk('merge-base', '--is-ancestor', visto, 'HEAD') ? visto : antes;
+  const novas = novidades(desde);
+  git('config', '--local', 'bichomato.visto', git('rev-parse', 'HEAD'));
   console.log(`PRONTO: a pasta ${pasta} está com a última versão.`);
   console.log(novas.length ? `\nChegou agora:\n${novas.slice(0, 20).join('\n')}` : `\nNada novo desde a última vez. As mais recentes:\n${git('log', '--no-merges', '-8', '--format=%an, %cr: %s')}`);
   console.log(`\nSalvar automático: ${modoAutomatico() || 'NAO_ESCOLHIDO'}`);
   const minhas = mudancas();
   if (minhas.length) console.log(`\nMudanças desta pessoa que ainda não foram enviadas:\n${minhas.join('\n')}`);
+}
+
+/** o que os outros fizeram desde um ponto */
+function novidades(desde) {
+  const eu = git('config', 'user.email');
+  return linhas(git('log', '--no-merges', '--format=%ae%x09%an, %cr: %s', `${desde}..HEAD`))
+    .filter((l) => !l.startsWith(`${eu}\t`)).map((l) => l.slice(l.indexOf('\t') + 1));
+}
+
+// ---------- jogo aberto, acompanhando o que os outros enviam ----------
+
+/**
+ * Traz o que os outros enviaram só quando dá para fazer sem encostar no trabalho da pessoa.
+ * Nunca cria conflito: o que não entra sozinho fica para o salvar ou o começar.
+ */
+function sincronizar() {
+  if (juntando() || git('rev-parse', '--abbrev-ref', 'HEAD') !== 'main') return 'ESPERANDO: a pasta está no meio de outra tarefa.';
+  buscar();
+  if (gitOk('merge-base', '--is-ancestor', 'origin/main', 'HEAD')) return '';
+  if (!gitOk('merge-base', '--is-ancestor', 'HEAD', 'origin/main')) return 'ESPERANDO: há novidades dos outros, que entram quando a pessoa salvar.';
+  // trocar as peças com o jogo aberto pode derrubá-lo
+  if (!gitOk('diff', '--quiet', 'HEAD', 'origin/main', '--', 'package-lock.json')) return 'REABRIR: chegaram peças novas do jogo. Use /jogo:comecar para receber.';
+  const antes = git('rev-parse', 'HEAD');
+  const r = tenta('git', ['merge', '--ff-only', '-q', 'origin/main']);
+  if (r.ok) return `CHEGOU:\n${novidades(antes).slice(0, 20).join('\n')}`;
+  if (/overwritten by merge/.test(r.tudo)) return 'ESPERANDO: os outros mexeram num arquivo que a pessoa também está mudando. Entra quando ela salvar.';
+  return `ESPERANDO: não consegui trazer as novidades agora. ${r.tudo.slice(-300)}`;
+}
+
+/** abre o jogo e fica sincronizando enquanto ele estiver aberto */
+function abrir() {
+  const args = ['run', 'dev', '--', '--open'];
+  const opcoes = { cwd: pasta, stdio: 'inherit' };
+  const jogo = NPM ? spawn(process.execPath, [NPM, ...args], opcoes) : spawn('npm', args, { ...opcoes, shell: process.platform === 'win32' });
+  let ultimo = '';
+  const relogio = setInterval(() => {
+    let aviso;
+    try { aviso = sincronizar(); } catch (e) { if (!(e instanceof Aviso)) throw e; aviso = e.message; }
+    // o mesmo aviso não se repete a cada volta
+    if (aviso && aviso !== ultimo) console.log(`[sincronizar] ${aviso}`);
+    ultimo = aviso;
+  }, Number(process.env.BICHOMATO_INTERVALO ?? 30_000));
+  jogo.on('error', (e) => { clearInterval(relogio); console.log(`ERRO ao abrir o jogo: ${e.message}`); process.exitCode = 1; });
+  jogo.on('exit', (codigo) => { clearInterval(relogio); process.exitCode = codigo ?? 0; });
+  for (const sinal of ['SIGINT', 'SIGTERM']) process.on(sinal, () => { clearInterval(relogio); jogo.kill(sinal); });
 }
 
 function conferirArquivos() {
@@ -377,7 +436,7 @@ async function versao(args) {
   await esperar(JOGAR, sha, nova);
 }
 
-const COMANDOS = { instalar, comecar, salvar, desfazer, versao, automatico, nome: (args) => identificar(args.join(' ').trim()) };
+const COMANDOS = { instalar, comecar, abrir, sincronizar: () => console.log(sincronizar() || 'EM_DIA'), salvar, desfazer, versao, automatico, nome: (args) => identificar(args.join(' ').trim()) };
 const [comando, ...resto] = process.argv.slice(2);
 try {
   if (comando === 'guia') guia(resto[0]);

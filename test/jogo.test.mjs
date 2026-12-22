@@ -1,7 +1,7 @@
 // Duas pessoas, um repositório de mentira, e o comando de verdade.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +29,7 @@ function cenario() {
     git(dir, 'config', 'user.email', `${nome}@teste`);
     const caminho = (a) => join(dir, a);
     return {
-      dir,
+      dir, env,
       git: (...a) => git(dir, ...a),
       escreve: (a, t) => writeFileSync(caminho(a), t),
       le: (a) => readFileSync(caminho(a), 'utf8').replaceAll('\r\n', '\n'),
@@ -182,4 +182,72 @@ test('salvar automático: só para quem ligou, só com algo por enviar', () => {
   ela.escreve('flor.txt', 'outra\n');
   assert.match(ela.jogo('automatico', 'desligar').saida, /desligado/);
   assert.equal(ela.jogo('ao-terminar').saida, '');
+});
+
+test('sincronizar: traz o dos outros sem tocar no que não foi enviado', () => {
+  const { natan, ela } = cenario();
+  ela.jogo('comecar');
+  assert.match(ela.jogo('sincronizar').saida, /EM_DIA/);
+  natan.escreve('pedra.txt', 'pedra\n');
+  natan.jogo('salvar', 'cria pedra');
+  ela.escreve('flor.txt', 'rascunho\n');
+  assert.match(ela.jogo('sincronizar').saida, /CHEGOU:\nnatan, .*cria pedra/);
+  assert.ok(ela.tem('pedra.txt'));
+  assert.equal(ela.le('flor.txt'), 'rascunho\n');
+  // o que chegou sozinho ainda é contado no próximo começar, uma vez só
+  assert.match(ela.jogo('comecar').saida, /Chegou agora:\nnatan, .*cria pedra/);
+  assert.match(ela.jogo('comecar').saida, /Nada novo/);
+
+  // mesmo arquivo, ainda não enviado
+  natan.escreve('arvore.txt', 'cor azul\n');
+  natan.jogo('salvar', 'azul');
+  ela.escreve('arvore.txt', 'cor rosa\n');
+  assert.match(ela.jogo('sincronizar').saida, /ESPERANDO/);
+  assert.equal(ela.le('arvore.txt'), 'cor rosa\n');
+
+  // já guardado, mas ainda não enviado
+  ela.git('commit', '-qam', 'rosa');
+  const meu = ela.git('rev-parse', 'HEAD');
+  assert.match(ela.jogo('sincronizar').saida, /ESPERANDO/);
+  assert.equal(ela.git('rev-parse', 'HEAD'), meu);
+
+  // no meio de um conflito
+  assert.match(ela.jogo('salvar', 'flor').saida, /CONFLITO/);
+  assert.match(ela.jogo('sincronizar').saida, /ESPERANDO/);
+});
+
+test('sincronizar: peças novas esperam o jogo ser reaberto', () => {
+  const { natan, ela } = cenario();
+  natan.escreve('package-lock.json', `${natan.le('package-lock.json')}\n`);
+  natan.jogo('salvar', 'peça nova');
+  const antes = ela.git('rev-parse', 'HEAD');
+  assert.match(ela.jogo('sincronizar').saida, /REABRIR/);
+  assert.equal(ela.git('rev-parse', 'HEAD'), antes);
+});
+
+test('abrir: o jogo aberto recebe a novidade e fecha junto', async () => {
+  const { natan, ela } = cenario();
+  natan.escreve('dev.cjs', "console.log('jogo aberto'); setInterval(() => {}, 1000);");
+  natan.escreve('package.json', JSON.stringify({ ...JSON.parse(natan.le('package.json')), scripts: { checar: 'node checar.cjs', dev: 'node dev.cjs' } }));
+  natan.jogo('salvar', 'dá para abrir');
+  ela.jogo('comecar');
+  const aberto = spawn(process.execPath, [SCRIPT, 'abrir'], { cwd: ela.dir, env: { ...ela.env, BICHOMATO_INTERVALO: '300' } });
+  let saida = '';
+  aberto.stdout.on('data', (d) => { saida += d; });
+  const ate = async (padrao) => {
+    for (let i = 0; i < 150 && !padrao.test(saida); i++) await new Promise((ok) => setTimeout(ok, 100));
+    assert.match(saida, padrao);
+  };
+  const fim = new Promise((ok) => aberto.on('exit', ok));
+  try {
+    await ate(/jogo aberto/);
+    natan.escreve('pedra.txt', 'pedra\n');
+    natan.jogo('salvar', 'cria pedra');
+    await ate(/\[sincronizar\] CHEGOU:\nnatan, .*cria pedra/);
+    assert.ok(ela.tem('pedra.txt'));
+    // salvar com a sincronização rodando ao mesmo tempo
+    ela.escreve('flor.txt', 'flor\n');
+    assert.match(ela.jogo('salvar', 'cria flor').saida, /ENVIADO/);
+  } finally { aberto.kill(); }
+  await fim;
 });
