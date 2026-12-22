@@ -1,0 +1,8 @@
+{
+  "name": "bichomato",
+  "owner": { "name": "Natan Narciso" },
+  "metadata": { "description": "Comandos para criar o jogo Bichomato em equipe" },
+  "plugins": [
+    { "name": "jogo", "source": "./plugins/jogo", "description": "Começar, salvar e desfazer mudanças no jogo Bichomato, sem precisar entender de Git" }
+  ]
+}

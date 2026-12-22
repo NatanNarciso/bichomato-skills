@@ -1,0 +1,5 @@
+{
+  "name": "jogo",
+  "description": "Começar, salvar e desfazer mudanças no jogo Bichomato, sem precisar entender de Git",
+  "author": { "name": "Natan Narciso" }
+}
