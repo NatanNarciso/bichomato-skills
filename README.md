@@ -7,7 +7,7 @@ Comandos do Claude Code para criar o jogo Bichomato em equipe, sem precisar ente
 
 ## Primeira vez
 
-1. Mande seu usuário do GitHub ao Natan, para receber o convite.
+1. Combine com o Natan qual conta do GitHub usar. No login aparece um código; o dono da conta pode aprová-lo de outro computador.
 2. Abra o Claude Code e digite, uma linha por vez:
 
 ```

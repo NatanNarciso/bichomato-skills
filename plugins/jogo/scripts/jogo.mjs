@@ -145,15 +145,31 @@ function guia(nome) {
     .replaceAll('{{JOGO}}', () => comando).replaceAll('{{TESTE}}', TESTE).replaceAll('{{JOGAR}}', JOGAR));
 }
 
+// ---------- quem é quem ----------
+
+const EMAIL_NATAN = `110243556+${DONO}@users.noreply.github.com`;
+const apelido = (nome) => (nome ?? '').normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase().replace(/^-|-$/g, '');
+
+/** a conta do GitHub pode ser a mesma para todos: quem fez o quê vem do nome gravado nesta pasta */
+function identificar(nome) {
+  const a = apelido(nome);
+  if (!a) parar('FALTA_NOME: diga o nome da pessoa.');
+  git('config', '--local', 'user.name', nome);
+  git('config', '--local', 'user.email', a === 'natan' ? EMAIL_NATAN : `${a}@bichomato.invalid`);
+  console.log(`As mudanças feitas aqui vão aparecer como "${nome}".`);
+}
+
 // ---------- comandos ----------
 
 function instalar(args) {
   if (Number(process.versions.node.split('.')[0]) < 24) parar(`ERRO: o Node daqui é o ${process.version}, e o jogo precisa do 24 ou mais novo.`);
-  const i = args.indexOf('--pasta');
-  const destino = resolve(i >= 0 && args[i + 1] ? args[i + 1] : join(homedir(), 'bichomato'));
+  const opcao = (o) => { const i = args.indexOf(o); return i >= 0 ? args[i + 1] : undefined; };
+  const nome = opcao('--nome')?.trim();
+  if (!apelido(nome)) parar('FALTA_NOME: pergunte o nome da pessoa e rode de novo com --nome "<nome>".');
+  const destino = resolve(opcao('--pasta') ?? join(homedir(), 'bichomato'));
   const eu = tenta('gh', ['api', 'user']);
   if (!eu.ok) parar('SEM_LOGIN: entre no GitHub primeiro (gh auth login).');
-  const { login, id, name } = JSON.parse(eu.saida);
+  const { login } = JSON.parse(eu.saida);
   gitGh();
   if (!existsSync(join(destino, '.git'))) {
     const convites = tenta('gh', ['api', 'user/repository_invitations']);
@@ -166,9 +182,7 @@ function instalar(args) {
   }
   pasta = destino;
   if (lerJson(join(pasta, 'package.json'))?.name !== 'bichomato') parar(`ERRO: ${pasta} já existe e não é o jogo. Escolha outra pasta.`);
-  // assina com o e-mail anônimo do GitHub, só nesta pasta
-  if (!tenta('git', ['config', 'user.name']).ok) git('config', 'user.name', name || login);
-  if (!tenta('git', ['config', 'user.email']).ok) git('config', 'user.email', `${id}+${login}@users.noreply.github.com`);
+  identificar(nome);
   instalarPacotes();
   writeFileSync(CONFIG, JSON.stringify({ pasta }));
   const auto = ligarAtualizacao();
@@ -273,7 +287,7 @@ function pedirAjuda(motivo) {
   if (juntando()) git('merge', '--abort');
   else if (mudancas().length) { git('add', '-A'); conferirArquivos(); git('commit', '-q', '-m', `Guardado para pedir ajuda: ${motivo || 'sem detalhe'}`); }
   buscar();
-  const nome = git('config', 'user.name').normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase().replace(/^-|-$/g, '') || 'dev';
+  const nome = apelido(git('config', 'user.name')) || 'dev';
   const ramo = `ajuda/${nome}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}`;
   git('push', '-q', 'origin', `HEAD:refs/heads/${ramo}`);
   const pr = tenta('gh', ['pr', 'create', '-R', REPO, '--draft', '--base', 'main', '--head', ramo, '--assignee', DONO, '--title', `Ajuda: ${motivo || nome}`, '--body', motivo || 'Conflito que precisa do Natan.']);
@@ -310,8 +324,8 @@ function desfazer(args) {
 }
 
 async function versao(args) {
-  const quem = tenta('gh', ['api', 'user', '-q', '.login']);
-  if (quem.saida !== DONO) parar('ERRO: só o Natan lança versão.');
+  // evita engano, não é tranca: a conta do GitHub pode ser compartilhada
+  if (git('config', 'user.email') !== EMAIL_NATAN) parar('ERRO: só o Natan lança versão.');
   conferirLugar();
   buscar();
   const ultima = linhas(git('tag', '--list', 'v*', '--sort=-v:refname')).find((t) => /^v\d+\.\d+\.\d+$/.test(t));
@@ -332,7 +346,7 @@ async function versao(args) {
   await esperar(JOGAR, sha, nova);
 }
 
-const COMANDOS = { instalar, comecar, salvar, desfazer, versao };
+const COMANDOS = { instalar, comecar, salvar, desfazer, versao, nome: (args) => identificar(args.join(' ').trim()) };
 const [comando, ...resto] = process.argv.slice(2);
 try {
   if (comando === 'guia') guia(resto[0]);

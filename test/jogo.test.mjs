@@ -148,3 +148,17 @@ test('todo guia sai completo, com comando e endereços', () => {
   assert.match(ela.jogo('guia', 'salvar').saida, /https:\/\/teste\.n7core\.com\.br/);
   assert.match(ela.jogo('guia', '../x').saida, /não existe/);
 });
+
+test('mesma conta do GitHub: cada um continua sendo um, e só o Natan lança versão', () => {
+  const { natan, ela } = cenario();
+  assert.match(natan.jogo('nome', 'Natan').saida, /"Natan"/);
+  assert.match(ela.jogo('nome', 'Zoé').saida, /"Zoé"/);
+  ela.escreve('flor.txt', 'flor\n');
+  ela.jogo('salvar', 'cria flor');
+  assert.match(natan.jogo('comecar').saida, /Zoé, .*cria flor/);
+  assert.match(natan.jogo('desfazer', ela.git('log', '-1', '--format=%h')).saida, /de outra pessoa/);
+  assert.match(ela.jogo('versao').saida, /só o Natan/);
+  assert.match(natan.jogo('versao').saida, /Última versão: nenhuma/);
+  assert.match(ela.jogo('nome', ' ').saida, /FALTA_NOME/);
+  assert.match(ela.jogo('instalar').saida, /FALTA_NOME/);
+});
